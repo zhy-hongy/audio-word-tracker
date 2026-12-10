@@ -45,7 +45,7 @@ class SampleAnalyzeRequest(BaseModel):
     keywords: str = "AI, Whisper, 音频, 模型"
     model_size: str = "base"
     language: str = "auto"
-    use_hotwords: bool = True
+    use_hotwords: bool = False
     vad_filter: bool = True
     to_simplified: bool = True
 
@@ -80,7 +80,7 @@ async def analyze_audio(
     keywords: str = Form(""),
     model_size: str = Form("base"),
     language: str = Form("auto"),
-    use_hotwords: bool = Form(True),
+    use_hotwords: bool = Form(False),
     vad_filter: bool = Form(True),
     to_simplified: bool = Form(True),
 ) -> dict[str, Any]:

@@ -306,7 +306,7 @@ class ASRManager:
         model_size: str = "base",
         language: str = "auto",
         keywords: list[str] | None = None,
-        use_hotwords: bool = True,
+        use_hotwords: bool = False,
         vad_filter: bool = True,
         to_simplified: bool = True,
         device_pref: str = "cpu",

@@ -99,7 +99,39 @@ def test_subtoken_interpolation():
     assert hit["end"] == 2.0
 
 
+def test_digit_and_camelcase_boundaries():
+    segments = [
+        {
+            "id": 0,
+            "start": 0.0,
+            "end": 4.0,
+            "text": "好好 sleep8个小时, usesWhisper, sleeping, train",
+            "words": [
+                {"word": "好好", "start": 0.0, "end": 0.5, "probability": 0.99},
+                {"word": " sleep8", "start": 0.5, "end": 1.2, "probability": 0.99},
+                {"word": "个小时,", "start": 1.2, "end": 1.8, "probability": 0.99},
+                {"word": " usesWhisper,", "start": 1.8, "end": 2.8, "probability": 0.99},
+                {"word": " sleeping,", "start": 2.8, "end": 3.4, "probability": 0.99},
+                {"word": " train", "start": 3.4, "end": 4.0, "probability": 0.99},
+            ],
+        }
+    ]
+    res = match_keywords_in_segments(
+        segments,
+        ["sleep", "Whisper", "AI"],
+        case_sensitive=False,
+        whole_word_english=True,
+    )
+    # Matches 'sleep' in 'sleep8', does NOT match inside 'sleeping'
+    assert res["per_keyword"]["sleep"] == 1
+    # Matches 'Whisper' in 'usesWhisper' (camelCase boundary)
+    assert res["per_keyword"]["Whisper"] == 1
+    # Does NOT match 'AI' inside 'train'
+    assert res["per_keyword"]["AI"] == 0
+
+
 if __name__ == "__main__":
     test_mixed_en_zh_matching_and_boundaries()
     test_subtoken_interpolation()
+    test_digit_and_camelcase_boundaries()
     print("ALL MATCHER TESTS PASSED")

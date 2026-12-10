@@ -8,9 +8,14 @@ from typing import Any
 import zhconv
 
 
-def _is_ascii_alnum(ch: str) -> bool:
+def _is_ascii_letter(ch: str) -> bool:
     code = ord(ch)
-    return (48 <= code <= 57) or (65 <= code <= 90) or (97 <= code <= 122)
+    return (65 <= code <= 90) or (97 <= code <= 122)
+
+
+def _is_ascii_digit(ch: str) -> bool:
+    code = ord(ch)
+    return 48 <= code <= 57
 
 
 def _is_cjk(ch: str) -> bool:
@@ -30,6 +35,7 @@ class _CharMeta:
     ns_idx: int
     ns_len: int
     raw_pos: int
+    orig_ch: str
 
 
 def _normalize_pieces(
@@ -80,6 +86,7 @@ def _normalize_pieces(
                         ns_idx=last_ns,
                         ns_len=ns_len,
                         raw_pos=raw_offset + idx,
+                        orig_ch=token_text[idx],
                     ),
                 )
             )
@@ -216,8 +223,10 @@ def match_keywords_in_segments(
             if kw_len == 0 or kw_len > len(norm_text):
                 continue
 
-            starts_ascii = _is_ascii_alnum(norm_kw[0])
-            ends_ascii = _is_ascii_alnum(norm_kw[-1])
+            starts_letter = _is_ascii_letter(norm_kw[0])
+            ends_letter = _is_ascii_letter(norm_kw[-1])
+            starts_digit = _is_ascii_digit(norm_kw[0])
+            ends_digit = _is_ascii_digit(norm_kw[-1])
 
             search_from = 0
             while True:
@@ -228,12 +237,32 @@ def match_keywords_in_segments(
 
                 boundary_ok = True
                 if whole_word_english:
-                    if starts_ascii and pos > 0 and _is_ascii_alnum(norm_text[pos - 1]):
+                    if starts_letter and pos > 0 and _is_ascii_letter(norm_text[pos - 1]):
+                        # Allow camelCase boundary when ASR omits space (e.g. "usesWhisper")
+                        is_camel = (
+                            char_meta[pos - 1].orig_ch.islower()
+                            and char_meta[pos].orig_ch.isupper()
+                        )
+                        if not is_camel:
+                            boundary_ok = False
+                    elif starts_digit and pos > 0 and _is_ascii_digit(norm_text[pos - 1]):
                         boundary_ok = False
+
                     if (
-                        ends_ascii
+                        ends_letter
                         and end_pos < len(norm_text)
-                        and _is_ascii_alnum(norm_text[end_pos])
+                        and _is_ascii_letter(norm_text[end_pos])
+                    ):
+                        is_camel = (
+                            char_meta[end_pos - 1].orig_ch.islower()
+                            and char_meta[end_pos].orig_ch.isupper()
+                        )
+                        if not is_camel:
+                            boundary_ok = False
+                    elif (
+                        ends_digit
+                        and end_pos < len(norm_text)
+                        and _is_ascii_digit(norm_text[end_pos])
                     ):
                         boundary_ok = False
 

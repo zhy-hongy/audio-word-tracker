@@ -18,10 +18,11 @@ from .matcher import match_keywords_in_segments
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = BASE_DIR / "data"
+MODELS_DIR = BASE_DIR / "models"
 SAMPLE_DIR = BASE_DIR / "sample"
 
 app = FastAPI(title="声词追踪 · 中英混合音频关键词识别播放器", version="1.0.0")
-asr_manager = ASRManager(DATA_DIR)
+asr_manager = ASRManager(DATA_DIR, models_dir=MODELS_DIR)
 
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -64,6 +65,8 @@ def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "models": list(ALLOWED_MODELS),
+        "local_models": asr_manager.list_local_models(),
+        "portable_mode": (BASE_DIR / "python-embed").exists(),
         "has_sample": sample_mp3.exists(),
         "sample_name": sample_mp3.name if sample_mp3.exists() else "",
     }

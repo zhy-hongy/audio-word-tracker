@@ -24,9 +24,7 @@ from faster_whisper import WhisperModel
 
 ALLOWED_MODELS = ("tiny", "base", "small", "medium", "large-v3-turbo")
 
-DEFAULT_MIXED_PROMPT = (
-    "以下是中文和English混合的音频内容，请使用简体中文和标准英文准确转写。"
-)
+DEFAULT_MIXED_PROMPT = "以下是普通话和English混合语音。"
 
 
 @dataclass
@@ -81,15 +79,32 @@ class AnalysisJob:
 
 
 class ASRManager:
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, data_dir: Path, models_dir: Path | None = None) -> None:
         self.data_dir = data_dir
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.models_dir = models_dir or (data_dir.parent / "models")
         self._jobs: dict[str, AnalysisJob] = {}
         self._jobs_lock = threading.Lock()
         self._models: dict[tuple[str, str, str], WhisperModel] = {}
         self._model_lock = threading.Lock()
         self._transcribe_lock = threading.Lock()
         self._load_saved_jobs()
+
+    def find_local_model_dir(self, model_size: str) -> Path | None:
+        """Look for a bundled offline CTranslate2 Whisper model inside models/."""
+        if not self.models_dir.exists():
+            return None
+        candidates = (
+            self.models_dir / f"faster-whisper-{model_size}",
+            self.models_dir / model_size,
+        )
+        for cand in candidates:
+            if (cand / "model.bin").is_file() and (cand / "config.json").is_file():
+                return cand
+        return None
+
+    def list_local_models(self) -> list[str]:
+        return [m for m in ALLOWED_MODELS if self.find_local_model_dir(m) is not None]
 
     def _load_saved_jobs(self) -> None:
         """Restore completed jobs from disk so browser refreshes keep parsed history."""
@@ -161,29 +176,48 @@ class ASRManager:
         if model_size not in ALLOWED_MODELS:
             model_size = "base"
 
+        local_dir = self.find_local_model_dir(model_size)
+        model_source = str(local_dir) if local_dir else model_size
+        local_only = local_dir is not None
+
         cpu_threads = max(2, min(8, (os.cpu_count() or 4)))
 
         with self._model_lock:
             if device_pref == "cuda":
-                key = (model_size, "cuda", "float16")
+                key = (model_source, "cuda", "float16")
                 if key in self._models:
                     return self._models[key], "cuda"
                 try:
-                    model = WhisperModel(model_size, device="cuda", compute_type="float16")
+                    model = WhisperModel(
+                        model_source,
+                        device="cuda",
+                        compute_type="float16",
+                        local_files_only=local_only,
+                    )
                     self._models[key] = model
                     return model, "cuda"
                 except Exception:
                     # Gracefully fall back to CPU int8 (e.g. older GPU / missing cuDNN)
                     pass
 
-            key = (model_size, "cpu", "int8")
+            key = (model_source, "cpu", "int8")
             if key not in self._models:
-                model = WhisperModel(
-                    model_size,
-                    device="cpu",
-                    compute_type="int8",
-                    cpu_threads=cpu_threads,
-                )
+                try:
+                    model = WhisperModel(
+                        model_source,
+                        device="cpu",
+                        compute_type="int8",
+                        cpu_threads=cpu_threads,
+                        local_files_only=local_only,
+                    )
+                except Exception as exc:
+                    if not local_only:
+                        avail = self.list_local_models()
+                        avail_hint = "、".join(avail) if avail else "无"
+                        raise RuntimeError(
+                            f"无法加载模型 {model_size}（若当前离线，请切换为已内置的本地模型：{avail_hint}）。原始错误：{exc}"
+                        ) from exc
+                    raise
                 self._models[key] = model
             return self._models[key], "cpu"
 
@@ -361,7 +395,10 @@ class ASRManager:
             job.progress = 8.0
 
             job.status = "loading_model"
-            job.stage_label = f"正在加载语音识别模型 ({job.model_size})，首次使用会自动下载..."
+            if self.find_local_model_dir(job.model_size):
+                job.stage_label = f"正在加载本地离线模型 ({job.model_size})..."
+            else:
+                job.stage_label = f"正在加载语音识别模型 ({job.model_size})，首次使用会自动下载..."
             model, device_used = self._get_model(job.model_size, device_pref=device_pref)
             job.device_used = device_used
             job.progress = 14.0
@@ -392,7 +429,7 @@ class ASRManager:
                     "vad_filter": vad_filter,
                     "initial_prompt": initial_prompt,
                     "beam_size": 5,
-                    "condition_on_previous_text": True,
+                    "condition_on_previous_text": False,
                 }
                 if vad_filter:
                     transcribe_kwargs["vad_parameters"] = {

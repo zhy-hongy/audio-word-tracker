@@ -12,6 +12,12 @@ __pycache__/
 # Local uploaded audio & analysis history (contains user audio and local metadata)
 data/
 
+# Portable build outputs & local offline models / embedded Python (distribute via GitHub Releases)
+models/
+python-embed/
+dist/
+.build_cache/
+
 # OS & editor files
 .DS_Store
 Thumbs.db

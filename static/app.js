@@ -206,6 +206,18 @@
       if (data.has_sample) {
         loadSampleBtn.style.display = "inline-flex";
       }
+      const localModels = Array.isArray(data.local_models) ? data.local_models : [];
+      if (localModels.length > 0) {
+        const localSet = new Set(localModels);
+        Array.from(modelSelect.options).forEach((opt) => {
+          if (localSet.has(opt.value) && !opt.textContent.includes("已内置离线")) {
+            opt.textContent = `${opt.value}（已内置离线可用）`;
+          }
+        });
+        if (!localSet.has(modelSelect.value)) {
+          modelSelect.value = localModels[0];
+        }
+      }
     } catch (_) {
       showToast("无法连接到后端服务，请确认服务已启动", true);
     }

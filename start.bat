@@ -5,6 +5,11 @@ set "PYTHONUTF8=1"
 cd /d "%~dp0"
 if not defined HF_ENDPOINT set "HF_ENDPOINT=https://hf-mirror.com"
 
+if exist "python-embed\python.exe" (
+    set "PY_EXE=python-embed\python.exe"
+    goto :launch
+)
+
 if not exist ".venv\Scripts\python.exe" (
     echo [1/2] Creating Python virtual environment...
     python -m venv .venv
@@ -21,8 +26,10 @@ if not exist ".venv\Scripts\python.exe" (
         exit /b 1
     )
 )
+set "PY_EXE=.venv\Scripts\python.exe"
 
-".venv\Scripts\python.exe" run.py
+:launch
+"%PY_EXE%" run.py
 if errorlevel 1 (
     echo.
     echo [ERROR] Server exited unexpectedly.

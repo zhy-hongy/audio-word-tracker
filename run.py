@@ -54,15 +54,38 @@ def _open_browser_when_ready(url: str) -> None:
             continue
 
 
+def _detect_local_models() -> list[str]:
+    from pathlib import Path
+
+    models_dir = Path(__file__).resolve().parent / "models"
+    if not models_dir.exists():
+        return []
+    found: list[str] = []
+    for name in ("tiny", "base", "small", "medium", "large-v3-turbo"):
+        for cand in (models_dir / f"faster-whisper-{name}", models_dir / name):
+            if (cand / "model.bin").is_file() and (cand / "config.json").is_file():
+                found.append(name)
+                break
+    return found
+
+
 def main() -> None:
+    from pathlib import Path
+
     host = os.environ.get("HOST", "127.0.0.1")
     preferred_port = int(os.environ.get("PORT", "8000"))
 
     port, already_running = _pick_port(host, preferred_port)
     url = f"http://{host}:{port}"
+    is_portable = (Path(__file__).resolve().parent / "python-embed" / "python.exe").is_file()
+    local_models = _detect_local_models()
 
     print("====================================================")
     print("  声词追踪 · 中英混合 MP3 关键词识别与联动播放器")
+    if is_portable:
+        print("  运行模式: 绿色便携版（免安装）")
+    if local_models:
+        print(f"  内置离线模型: {', '.join(local_models)}")
     print(f"  访问地址: {url}")
     print("====================================================")
 

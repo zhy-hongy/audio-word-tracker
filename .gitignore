@@ -1,0 +1,19 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local uploaded audio & analysis history (contains user audio and local metadata)
+data/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>声词追踪 · 中英混合 MP3 关键词识别与联动播放器</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 12v3M8 8v8M12 4v16M16 7v10M20 11v2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1>声词追踪 <span class="badge-tag">中英混合</span></h1>
+          <p class="subtitle">先离线提取词级时间戳 · 播放时实时识别、计数并记录命中时刻</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="history-picker" id="historyPickerWrap" style="display: none;">
+          <label for="historySelect">历史记录</label>
+          <select id="historySelect">
+            <option value="">切换已解析音频...</option>
+          </select>
+        </div>
+        <button id="loadSampleBtn" class="btn btn-ghost" style="display: none;" title="加载内置的中英混合示例 MP3 立即体验">
+          <span>✨ 体验内置中英演示音频</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Upload & Analysis Card -->
+    <section class="panel setup-panel">
+      <div class="setup-grid">
+        <!-- Dropzone -->
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="点击或拖拽上传 MP3 音频">
+          <input type="file" id="fileInput" accept=".mp3,.wav,.m4a,.ogg,.flac,.aac,audio/*" hidden />
+          <div class="dropzone-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M9 18V5l12-2v13" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="6" cy="18" r="3"/>
+              <circle cx="18" cy="16" r="3"/>
+            </svg>
+          </div>
+          <div class="dropzone-text">
+            <strong id="fileNameLabel">点击选择或拖拽 MP3 音频文件到这里</strong>
+            <span id="fileMetaLabel">支持 MP3 / WAV / M4A / FLAC，无需系统安装 FFmpeg</span>
+          </div>
+        </div>
+
+        <!-- Keywords & Settings -->
+        <div class="config-col">
+          <div class="field-group">
+            <label for="keywordInput">
+              目标识别单词 / 词组
+              <span class="hint">支持中英文混合，逗号或换行分隔；解析后随时修改即时生效</span>
+            </label>
+            <input
+              type="text"
+              id="keywordInput"
+              placeholder="例如：AI, Whisper, 音频, 模型, machine learning"
+              value="AI, Whisper, 音频, 模型"
+            />
+          </div>
+
+          <div class="options-row">
+            <div class="mini-field">
+              <label for="modelSelect">识别模型</label>
+              <select id="modelSelect">
+                <option value="tiny">tiny（极速 · ~75MB）</option>
+                <option value="base" selected>base（推荐平衡 · ~145MB）</option>
+                <option value="small">small（中英高准 · ~480MB）</option>
+                <option value="medium">medium（高精度 · ~1.5GB）</option>
+                <option value="large-v3-turbo">large-v3-turbo（顶配 · ~1.6GB）</option>
+              </select>
+            </div>
+
+            <div class="mini-field">
+              <label for="langSelect">语言倾向</label>
+              <select id="langSelect">
+                <option value="auto" selected>自动检测（中英混合）</option>
+                <option value="zh">中文为主 + 英文词</option>
+                <option value="en">英文为主 + 中文词</option>
+              </select>
+            </div>
+
+            <div class="checkbox-cluster">
+              <label class="toggle-chip" title="将输入的关键词作为热词提示传给识别模型，提升专有名词准确率">
+                <input type="checkbox" id="hotwordsCheck" checked />
+                <span>热词增强</span>
+              </label>
+              <label class="toggle-chip" title="过滤空白静音片段，减少误识别并提升时间戳精度">
+                <input type="checkbox" id="vadCheck" checked />
+                <span>静音过滤</span>
+              </label>
+              <label class="toggle-chip" title="将识别出的繁体中文统一转为简体中文">
+                <input type="checkbox" id="simplifiedCheck" checked />
+                <span>统一简体</span>
+              </label>
+            </div>
+
+            <button id="analyzeBtn" class="btn btn-primary" disabled>
+              <span class="btn-spinner" id="analyzeSpinner" hidden></span>
+              <span id="analyzeBtnText">开始解析音频</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="progress-wrap" id="progressWrap" hidden>
+        <div class="progress-head">
+          <span id="progressStage">准备中...</span>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+        </div>
+        <p class="progress-preview" id="progressPreview"></p>
+      </div>
+    </section>
+
+    <!-- Player & Live Sync Stage -->
+    <section class="panel player-panel" id="playerPanel" hidden>
+      <!-- Live Detection Banner -->
+      <div class="live-banner" id="liveBanner">
+        <div class="live-dot" id="liveDot"></div>
+        <div class="live-banner-content">
+          <span class="live-label" id="liveBannerText">解析就绪 · 点击播放，经过目标词时将自动实时识别并记录</span>
+        </div>
+        <div class="live-meta-pills">
+          <span class="meta-pill" id="audioInfoPill">--</span>
+          <span class="meta-pill" id="langInfoPill">--</span>
+        </div>
+      </div>
+
+      <!-- Interactive Waveform Canvas -->
+      <div class="waveform-container" id="waveformContainer">
+        <canvas id="waveformCanvas"></canvas>
+        <div class="waveform-tooltip" id="waveformTooltip" hidden></div>
+      </div>
+
+      <!-- Native Audio Element (driven by custom UI) -->
+      <audio id="audioEl" preload="metadata"></audio>
+
+      <!-- Transport Controls -->
+      <div class="transport-bar">
+        <div class="transport-left">
+          <button id="prevHitBtn" class="icon-btn" title="跳到上一个命中词 ([)">⏮ 词</button>
+          <button id="back5Btn" class="icon-btn" title="后退 5 秒 (←)">-5s</button>
+          <button id="playPauseBtn" class="btn-play" title="播放 / 暂停 (Space)">
+            <span id="playIcon">▶</span>
+          </button>
+          <button id="fwd5Btn" class="icon-btn" title="前进 5 秒 (→)">+5s</button>
+          <button id="nextHitBtn" class="icon-btn" title="跳到下一个命中词 (])">词 ⏭</button>
+        </div>
+
+        <div class="time-readout">
+          <span id="currentTimeLabel">00:00.00</span>
+          <span class="time-sep">/</span>
+          <span id="totalTimeLabel">00:00.00</span>
+        </div>
+
+        <div class="transport-right">
+          <label class="inline-ctrl" title="播放速度">
+            <span>倍速</span>
+            <select id="speedSelect">
+              <option value="0.75">0.75x</option>
+              <option value="1" selected>1.0x</option>
+              <option value="1.25">1.25x</option>
+              <option value="1.5">1.5x</option>
+              <option value="2">2.0x</option>
+            </select>
+          </label>
+          <label class="inline-ctrl volume-ctrl" title="音量">
+            <span>🔊</span>
+            <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="1" />
+          </label>
+        </div>
+      </div>
+
+      <!-- Live Counters & Matching Controls -->
+      <div class="stats-toolbar">
+        <div class="kpi-group">
+          <div class="kpi-card kpi-live" id="kpiLiveCard">
+            <span class="kpi-label">播放已识别次数</span>
+            <strong class="kpi-value" id="liveTotalCount">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">音频预解析总次数</span>
+            <strong class="kpi-value" id="preTotalCount">0</strong>
+          </div>
+        </div>
+
+        <div class="keyword-chips" id="keywordChips">
+          <span class="empty-hint">输入目标词后在此显示各词统计</span>
+        </div>
+      </div>
+
+      <div class="controls-strip">
+        <div class="match-toggles">
+          <label class="toggle-chip" title="开启后英文按整词匹配（例如 AI 不会误匹配 train）；中文依然支持词组与子串匹配">
+            <input type="checkbox" id="wholeWordCheck" checked />
+            <span>英文全词匹配</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="caseSensitiveCheck" />
+            <span>区分大小写</span>
+          </label>
+          <label class="inline-ctrl" title="拖动进度条或重播同一段时的计数策略">
+            <span>计数方式</span>
+            <select id="countModeSelect">
+              <option value="cumulative" selected>播放累加（重播也记录）</option>
+              <option value="unique">按位置去重（每处只记 1 次）</option>
+            </select>
+          </label>
+          <label class="toggle-chip" title="播放经过目标词时发出轻柔提示音">
+            <input type="checkbox" id="beepCheck" />
+            <span>命中提示音</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="autoScrollCheck" checked />
+            <span>字幕跟随</span>
+          </label>
+        </div>
+
+        <div class="export-actions">
+          <button id="resetLogBtn" class="btn btn-sm btn-ghost">重置播放记录</button>
+          <button id="exportCsvBtn" class="btn btn-sm btn-outline">导出 CSV</button>
+          <button id="exportJsonBtn" class="btn btn-sm btn-outline">导出 JSON</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom Two-Column Workspace: Transcript + Hit Log -->
+    <section class="workspace-grid" id="workspaceGrid" hidden>
+      <!-- Synced Transcript -->
+      <div class="panel col-panel">
+        <div class="col-header">
+          <h2>联动中英字幕</h2>
+          <span class="col-sub" id="transcriptMeta">点击任意句子或高亮词即可跳转播放</span>
+        </div>
+        <div class="scroll-body transcript-list" id="transcriptList"></div>
+      </div>
+
+      <!-- Playback Hit Log & Pre-analyzed Index -->
+      <div class="panel col-panel">
+        <div class="col-header tabs-header">
+          <div class="tab-buttons">
+            <button class="tab-btn active" data-tab="liveLog" id="tabLiveLog">
+              播放实时记录 <span class="tab-count" id="liveLogCountBadge">0</span>
+            </button>
+            <button class="tab-btn" data-tab="allHits" id="tabAllHits">
+              全部预解析位置 <span class="tab-count" id="allHitsCountBadge">0</span>
+            </button>
+          </div>
+          <span class="col-sub" id="filterStatusLabel"></span>
+        </div>
+
+        <!-- Tab 1: Live Playback Log -->
+        <div class="scroll-body log-body" id="liveLogPane">
+          <div class="empty-state" id="liveLogEmpty">
+            <p>尚未触发播放识别</p>
+            <span>点击上方 <strong>▶ 播放</strong>，当音频播到目标单词时，这里会实时记录「音频时间点」「触发时刻」和「累计次数」</span>
+          </div>
+          <table class="data-table" id="liveLogTable" hidden>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>命中单词</th>
+                <th>音频时间</th>
+                <th>记录时刻</th>
+                <th>第几次</th>
+              </tr>
+            </thead>
+            <tbody id="liveLogTbody"></tbody>
+          </table>
+        </div>
+
+        <!-- Tab 2: All Pre-analyzed Hits -->
+        <div class="scroll-body log-body" id="allHitsPane" hidden>
+          <div class="empty-state" id="allHitsEmpty">
+            <p>当前关键词在音频中未找到匹配</p>
+            <span>可以尝试更换关键词、关闭「英文全词匹配」或切换更大识别模型</span>
+          </div>
+          <table class="data-table" id="allHitsTable" hidden>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>关键词</th>
+                <th>时间区间</th>
+                <th>状态</th>
+                <th>上下文片段</th>
+              </tr>
+            </thead>
+            <tbody id="allHitsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <div class="toast-stack" id="toastStack"></div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
